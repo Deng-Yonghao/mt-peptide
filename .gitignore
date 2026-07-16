@@ -18,3 +18,19 @@ Thumbs.db
 # Data (keep .gitkeep, ignore actual data files)
 data/*.json
 data/mmseqs_tmp/
+
+# Cache & temp
+.pytest_cache/
+.tox/
+*.log
+.superpowers/
+
+# Output (ignore generated files, keep directory structure)
+output/structures/*.cif
+output/structures/*.csv
+output/figures/*.png
+output/figures/*.svg
+output/*.json
+output/*.csv
+output/*.fasta
+output/*.md
