@@ -117,7 +117,7 @@ class TestSearchPeptideProteinComplexes:
             }
             results = search_peptide_protein_complexes(config)
             assert results == []
-            assert mock_post.call_count >= 2
+            assert mock_post.call_count == 5
 
 
 class TestLoadOrSearch:

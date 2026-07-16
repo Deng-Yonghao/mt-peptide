@@ -98,7 +98,7 @@ def search_peptide_protein_complexes(config: dict) -> list[dict]:
     """
     config = config.get("api", config)
     query = _build_graphql_query(config)
-    for attempt in range(4):
+    for attempt in range(5):
         try:
             resp = requests.post(
                 RCSB_SEARCH_URL,
@@ -112,10 +112,11 @@ def search_peptide_protein_complexes(config: dict) -> list[dict]:
             logger.info(f"RCSB search returned {len(entries)} entries")
             return _filter_peptide_protein_complexes(entries, config)
         except requests.RequestException as e:
-            wait = 2 ** attempt
-            logger.warning(f"RCSB search attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
-            time.sleep(wait)
-    logger.error("RCSB search failed after 4 attempts")
+            if attempt < 4:
+                wait = 2 ** attempt
+                logger.warning(f"RCSB search attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
+                time.sleep(wait)
+    logger.error("RCSB search failed after 5 attempts")
     return []
 
 
