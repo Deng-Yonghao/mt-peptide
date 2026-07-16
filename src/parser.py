@@ -1,10 +1,7 @@
 """mmCIF structure parser — chain classification and interface detection."""
 
 import logging
-import math
 import os
-import re
-from collections import defaultdict
 
 # Standard three-letter amino acid codes for sequence length heuristics
 _THREE_LETTER_CODES = {
@@ -219,58 +216,6 @@ def parse_mmcif(filepath: str) -> dict | None:
     return data
 
 
-def _find_loop_columns(lines: list, prefix: str) -> tuple[list[str], int]:
-    """Find column keys and start index for a loop_-style mmCIF section."""
-    columns = []
-    start = -1
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped == f"loop_" and i + 1 < len(lines) and lines[i + 1].strip().startswith(prefix):
-            start = i + 1
-            break
-    if start < 0:
-        return [], -1
-    for j in range(start, len(lines)):
-        stripped = lines[j].strip()
-        if stripped.startswith(prefix + "."):
-            columns.append(stripped.split(".")[1].split()[0])
-        else:
-            return columns, j
-    return columns, len(lines)
-
-
-def _parse_atom_site_loop(lines: list, data: dict):
-    """Fallback: parse atom_site loop_-style (common in real PDB mmCIF files)."""
-    columns, start = _find_loop_columns(lines, "_atom_site")
-    if not columns:
-        return
-    for j in range(start, len(lines)):
-        stripped = lines[j].strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith("_") or stripped.startswith("loop_"):
-            break
-        parts = stripped.split()
-        if len(parts) >= 6:
-            atom = {
-                "group": parts[0],
-                "id": parts[1],
-                "atom_id": parts[2] if len(parts) > 2 else "",
-                "comp_id": parts[3] if len(parts) > 3 else "",
-                "asym_id": parts[4] if len(parts) > 4 else "",
-                "entity_id": parts[5] if len(parts) > 5 else "",
-                "x": 0.0,
-                "y": 0.0,
-                "z": 0.0,
-            }
-            if len(parts) > 8:
-                try:
-                    atom["x"] = float(parts[6])
-                    atom["y"] = float(parts[7])
-                    atom["z"] = float(parts[8])
-                except ValueError:
-                    pass
-            data["atoms"].append(atom)
-
-
 def classify_chains(parsed: dict, config: dict) -> tuple[list[dict], list[dict]]:
     """Classify chains as peptide (< max_len) or protein (>= min_len).
 
@@ -326,12 +271,19 @@ def process_single(filepath: str, config: dict) -> dict | None:
     """
     parsed = parse_mmcif(filepath)
     if parsed is None:
+        logger.warning("parse_mmcif returned None for %s", filepath)
         return None
 
     parser_cfg = config.get("parser", {})
     pep_chains, prot_chains = classify_chains(parsed, parser_cfg)
 
     if not pep_chains or not prot_chains:
+        logger.warning(
+            "No peptide/protein chains found in %s (peptide=%d, protein=%d)",
+            filepath,
+            len(pep_chains),
+            len(prot_chains),
+        )
         return None
 
     return {

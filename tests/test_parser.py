@@ -35,7 +35,7 @@ class TestProcessSingle:
     def test_returns_complete_entry_dict(self):
         result = process_single(
             "tests/fixtures/sample.cif",
-            {"parser": {"contact_distance": 5.0, "nmr_model": "first"}},
+            {"parser": {"contact_distance": 5.0, "nmr_model": "first", "peptide_max_length": 29, "protein_min_length": 30}},
         )
         assert result is not None
         assert result["pdb_id"] == "1SMP"
