@@ -2,7 +2,7 @@ import os
 import json
 import pytest
 from unittest.mock import patch, Mock
-from src.affinity import extract_affinity_from_mmcif, annotate_affinities
+from src.affinity import extract_affinity_from_mmcif, annotate_affinities, query_pdbbind, query_binding_moad, enrich_affinities
 
 
 class TestExtractAffinityFromMmcif:
@@ -202,3 +202,179 @@ Kd = 10 uM.
         result = annotate_affinities([pep], str(tmp_path), config)
         # Should return cached data, not the input
         assert result[0]["peptide_seq"] == "CACHED"
+
+
+class TestQueryPdbbind:
+    def test_returns_affinity_for_known_pdb(self, tmp_path):
+        """Verify PDBbind index parsing returns correct affinity data."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text(
+            "1ABC 7.0 7.00 pKd Kd\n"
+            "2XYZ 8.5 8.50 pKi Ki\n"
+        )
+        result = query_pdbbind(["1ABC", "3NONEXIST"], str(index_path))
+        assert "1ABC" in result
+        assert len(result["1ABC"]) == 1
+        assert result["1ABC"][0]["type"] == "Kd"
+        assert result["1ABC"][0]["value"] == 7.0
+
+    def test_returns_empty_for_missing_index(self):
+        """Verify missing index file returns empty dict."""
+        result = query_pdbbind(["1ABC"], "/nonexistent/path/index.txt")
+        assert result == {}
+
+    def test_returns_empty_for_nonexistent_pdb(self, tmp_path):
+        """Verify PDB IDs not in index return empty."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text("1ABC 7.0 7.00 pKd Kd\n")
+        result = query_pdbbind(["2XYZ"], str(index_path))
+        assert result == {}
+
+    def test_parses_pki_type(self, tmp_path):
+        """Verify pKi is parsed as Ki type."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text("1ABC 8.0 8.00 pKi Ki\n")
+        result = query_pdbbind(["1ABC"], str(index_path))
+        assert result["1ABC"][0]["type"] == "Ki"
+        assert result["1ABC"][0]["value"] == 8.0
+
+    def test_skips_malformed_lines(self, tmp_path):
+        """Verify lines with insufficient columns are skipped."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text(
+            "1ABC 7.0 7.00 pKd Kd\n"
+            "BADLINE\n"
+            "2XYZ 8.5 not_a_float pKi Ki\n"
+        )
+        result = query_pdbbind(["1ABC", "2XYZ"], str(index_path))
+        assert "1ABC" in result
+        assert "2XYZ" not in result
+
+    def test_source_field_is_pdbbind(self, tmp_path):
+        """Verify source field is set correctly."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text("1ABC 7.0 7.00 pKd Kd\n")
+        result = query_pdbbind(["1ABC"], str(index_path))
+        assert result["1ABC"][0]["source"] == "PDBbind"
+        assert result["1ABC"][0]["unit"] == "pK"
+
+
+class TestQueryBindingMoad:
+    def test_returns_affinity_for_known_pdb(self, tmp_path, monkeypatch):
+        """Verify Binding MOAD CSV parsing returns correct affinity data."""
+        moad_path = tmp_path / "BindingMOAD.csv"
+        moad_path.write_text(
+            "PDB_ID,Ligand_ID,Type,Value,Unit\n"
+            "1ABC,L001,Kd,0.5,uM\n"
+            "2XYZ,L002,Ki,10,nM\n"
+        )
+        monkeypatch.setenv("BINDING_MOAD_PATH", str(moad_path))
+        result = query_binding_moad(["1ABC", "3NONEXIST"])
+        assert "1ABC" in result
+        assert len(result["1ABC"]) == 1
+        assert result["1ABC"][0]["type"] == "Kd"
+        assert result["1ABC"][0]["value"] == 0.5
+        assert result["1ABC"][0]["unit"] == "uM"
+
+    def test_returns_empty_when_env_not_set(self):
+        """Verify missing env var returns empty dict."""
+        result = query_binding_moad(["1ABC"])
+        assert result == {}
+
+    def test_returns_empty_when_file_missing(self, monkeypatch):
+        """Verify missing file path returns empty dict."""
+        monkeypatch.setenv("BINDING_MOAD_PATH", "/nonexistent/path.csv")
+        result = query_binding_moad(["1ABC"])
+        assert result == {}
+
+    def test_case_insensitive_pdb_id(self, tmp_path, monkeypatch):
+        """Verify PDB ID matching is case-insensitive."""
+        moad_path = tmp_path / "BindingMOAD.csv"
+        moad_path.write_text(
+            "PDB_ID,Ligand_ID,Type,Value,Unit\n"
+            "1abc,L001,Kd,2.5,nM\n"
+        )
+        monkeypatch.setenv("BINDING_MOAD_PATH", str(moad_path))
+        result = query_binding_moad(["1ABC"])
+        assert "1ABC" in result
+        assert result["1ABC"][0]["value"] == 2.5
+
+    def test_source_field_is_binding_moad(self, tmp_path, monkeypatch):
+        """Verify source field is set correctly."""
+        moad_path = tmp_path / "BindingMOAD.csv"
+        moad_path.write_text(
+            "PDB_ID,Ligand_ID,Type,Value,Unit\n"
+            "1ABC,L001,Kd,5.0,uM\n"
+        )
+        monkeypatch.setenv("BINDING_MOAD_PATH", str(moad_path))
+        result = query_binding_moad(["1ABC"])
+        assert result["1ABC"][0]["source"] == "BindingMOAD"
+
+
+class TestEnrichAffinities:
+    def test_enriches_from_pdbbind(self, tmp_path):
+        """Verify enrich_affinities adds PDBbind data to existing affinity_data."""
+        index_path = tmp_path / "PDBbind_index.txt"
+        index_path.write_text("1ABC 7.0 7.00 pKd Kd\n")
+        peptides = [
+            {
+                "peptide_seq": "ACDEFGHI",
+                "targets": [{"cluster_id": "c001", "pdbs": ["1ABC"]}],
+                "affinity_data": {"1ABC": []},
+            }
+        ]
+        config = {
+            "affinity": {
+                "supplement_from_pdbbind": True,
+                "pdbbind_index_path": str(index_path),
+                "supplement_from_binding_moad": False,
+            }
+        }
+        result = enrich_affinities(peptides, config)
+        assert len(result[0]["affinity_data"]["1ABC"]) == 1
+        assert result[0]["affinity_data"]["1ABC"][0]["source"] == "PDBbind"
+
+    def test_enriches_from_binding_moad(self, tmp_path, monkeypatch):
+        """Verify enrich_affinities adds Binding MOAD data."""
+        moad_path = tmp_path / "BindingMOAD.csv"
+        moad_path.write_text(
+            "PDB_ID,Ligand_ID,Type,Value,Unit\n"
+            "1ABC,L001,Kd,0.5,uM\n"
+        )
+        monkeypatch.setenv("BINDING_MOAD_PATH", str(moad_path))
+        peptides = [
+            {
+                "peptide_seq": "ACDEFGHI",
+                "targets": [{"cluster_id": "c001", "pdbs": ["1ABC"]}],
+                "affinity_data": {"1ABC": []},
+            }
+        ]
+        config = {
+            "affinity": {
+                "supplement_from_pdbbind": False,
+                "supplement_from_binding_moad": True,
+            }
+        }
+        result = enrich_affinities(peptides, config)
+        assert len(result[0]["affinity_data"]["1ABC"]) == 1
+        assert result[0]["affinity_data"]["1ABC"][0]["source"] == "BindingMOAD"
+
+    def test_skips_when_both_disabled(self, tmp_path):
+        """Verify enrichment is skipped when both supplements are disabled."""
+        peptides = [
+            {
+                "peptide_seq": "ACDEFGHI",
+                "targets": [],
+                "affinity_data": {},
+            }
+        ]
+        config = {"affinity": {"supplement_from_pdbbind": False, "supplement_from_binding_moad": False}}
+        result = enrich_affinities(peptides, config)
+        assert result == peptides
+
+    def test_returns_original_if_no_affinity_config(self):
+        """Verify enrichment is skipped when no affinity config."""
+        peptides = [{"peptide_seq": "ACDEFGHI"}]
+        config = {}
+        result = enrich_affinities(peptides, config)
+        assert result == peptides
