@@ -1,7 +1,9 @@
 """mmCIF structure parser — chain classification and interface detection."""
 
 import logging
+import math
 import os
+from collections import defaultdict
 
 # Standard three-letter amino acid codes for sequence length heuristics
 _THREE_LETTER_CODES = {
@@ -295,3 +297,123 @@ def process_single(filepath: str, config: dict) -> dict | None:
         "protein_chains": prot_chains,
         "interfaces": [],
     }
+
+
+def detect_interfaces(
+    parsed: dict,
+    pep_chains: list[dict],
+    prot_chains: list[dict],
+    distance: float,
+) -> list[dict]:
+    """Detect binding interfaces between peptide and protein chains.
+
+    Args:
+        parsed: output from parse_mmcif (must have 'atoms')
+        pep_chains: list of {chain_id, entity_id, ...}
+        prot_chains: list of {chain_id, entity_id, ...}
+        distance: contact distance threshold in A
+
+    Returns:
+        list of interface dicts, each with pep_chain, prot_chain,
+        pep_residues, prot_residues, contact_count
+    """
+    # Index atoms by chain: {chain_id: [(residue_label, x, y, z), ...]}
+    chain_atoms = defaultdict(list)
+    for atom in parsed["atoms"]:
+        asym = atom.get("asym_id", "")
+        if not asym:
+            continue
+        comp = atom.get("comp_id", "UNK")
+        label = f"{asym}/{atom.get('id','?')}/{comp}"
+        chain_atoms[asym].append((label, atom["x"], atom["y"], atom["z"]))
+
+    interfaces = []
+    for pep in pep_chains:
+        for prot in prot_chains:
+            pep_atoms = chain_atoms.get(pep["chain_id"], [])
+            prot_atoms = chain_atoms.get(prot["chain_id"], [])
+            pep_residues = set()
+            prot_residues = set()
+            for plabel, px, py, pz in pep_atoms:
+                for rlabel, rx, ry, rz in prot_atoms:
+                    d = math.sqrt((px - rx) ** 2 + (py - ry) ** 2 + (pz - rz) ** 2)
+                    if d <= distance:
+                        pep_residues.add(plabel)
+                        prot_residues.add(rlabel)
+            interfaces.append({
+                "pep_chain": pep["chain_id"],
+                "prot_chain": prot["chain_id"],
+                "pep_residues": sorted(pep_residues),
+                "prot_residues": sorted(prot_residues),
+                "contact_count": len(pep_residues) + len(prot_residues),
+            })
+
+    return interfaces
+
+
+def process_all(
+    mmcif_dir: str,
+    search_results: list,
+    config: dict,
+) -> list[dict]:
+    """Process all mmCIF files for entries in search_results.
+
+    Args:
+        mmcif_dir: directory containing .cif files
+        search_results: list of dicts with 'pdb_id' (from api.search)
+        config: full config dict
+
+    Returns:
+        list of parsed entry dicts with interfaces populated
+    """
+    import json
+
+    cache_path = config.get("parser", {}).get("output_cache", "data/parsed_results.json")
+    if os.path.exists(cache_path):
+        logger.info(f"Loading cached parsed results from {cache_path}")
+        with open(cache_path) as f:
+            return json.load(f)
+
+    parser_cfg = config.get("parser", {})
+    distance = parser_cfg.get("contact_distance", 5.0)
+
+    results = []
+    errors = []
+
+    for entry in search_results:
+        pdb_id = entry["pdb_id"]
+        filepath = os.path.join(mmcif_dir, f"{pdb_id}.cif")
+        parsed_entry = process_single(filepath, config)
+        if parsed_entry is None:
+            errors.append(pdb_id)
+            continue
+
+        # Detect interfaces
+        parsed = parse_mmcif(filepath)
+        if parsed is None:
+            errors.append(pdb_id)
+            continue
+
+        interfaces = detect_interfaces(
+            parsed,
+            parsed_entry["peptide_chains"],
+            parsed_entry["protein_chains"],
+            distance,
+        )
+        parsed_entry["interfaces"] = interfaces
+
+        # Filter entries with no interfaces
+        if any(iface["contact_count"] > 0 for iface in interfaces):
+            results.append(parsed_entry)
+        else:
+            parsed_entry["no_interface"] = True
+            results.append(parsed_entry)  # Keep for diagnostics
+
+    if errors:
+        logger.warning(f"Failed to parse {len(errors)} structures: {errors[:10]}...")
+
+    os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
+    with open(cache_path, "w") as f:
+        json.dump(results, f, indent=2, default=str)
+    logger.info(f"Cached {len(results)} parsed results to {cache_path}")
+    return results

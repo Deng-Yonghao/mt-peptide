@@ -1,5 +1,5 @@
 import pytest
-from src.parser import parse_mmcif, classify_chains, process_single
+from src.parser import parse_mmcif, classify_chains, process_single, detect_interfaces
 
 
 class TestParseMmcif:
@@ -41,3 +41,34 @@ class TestProcessSingle:
         assert result["pdb_id"] == "1SMP"
         assert len(result["peptide_chains"]) == 1
         assert len(result["protein_chains"]) == 1
+
+
+class TestDetectInterfaces:
+    def test_finds_contacts_within_threshold(self):
+        parsed = parse_mmcif("tests/fixtures/sample.cif")
+        pep_chains, prot_chains = classify_chains(
+            parsed, {"peptide_max_length": 29, "protein_min_length": 30}
+        )
+        interfaces = detect_interfaces(parsed, pep_chains, prot_chains, 5.0)
+        # Atom A/CA at (1,2,3) and B/CA at (1.5,2.5,3.5) -> distance ~0.87 < 5.0
+        # Atom A/CA at (4,5,6) and B/CA at (1.5,2.5,3.5) -> distance ~4.33 < 5.0
+        # Atom A/CA at (1,2,3) and B/CA at (20,20,20) -> distance ~31.2 > 5.0
+        # Atom A/CA at (4,5,6) and B/CA at (20,20,20) -> distance ~26.0 > 5.0
+        assert len(interfaces) >= 1
+        iface = interfaces[0]
+        assert iface["pep_chain"] == "A"
+        assert iface["prot_chain"] == "B"
+        assert iface["contact_count"] >= 1
+
+    def test_returns_empty_for_no_contacts(self):
+        parsed = {
+            "atoms": [
+                {"asym_id": "A", "entity_id": "1", "x": 0.0, "y": 0.0, "z": 0.0},
+                {"asym_id": "B", "entity_id": "2", "x": 100.0, "y": 100.0, "z": 100.0},
+            ]
+        }
+        pep = [{"chain_id": "A", "entity_id": "1"}]
+        prot = [{"chain_id": "B", "entity_id": "2"}]
+        interfaces = detect_interfaces(parsed, pep, prot, 5.0)
+        assert len(interfaces) == 1
+        assert interfaces[0]["contact_count"] == 0
