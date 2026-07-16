@@ -4,14 +4,12 @@ import json
 import logging
 import os
 import time
-from pathlib import Path
 
 import requests
 
 logger = logging.getLogger(__name__)
 
 RCSB_SEARCH_URL = "https://search.rcsb.org/rcsbsearch/v2/query"
-RCSB_DATA_URL = "https://files.rcsb.org/download"
 
 
 def _build_graphql_query(config: dict) -> str:
@@ -29,7 +27,7 @@ def _build_graphql_query(config: dict) -> str:
         entity_polymer_type: "Polypeptide(L)",
         experimental_methods: {methods},
         resolution_max: {resolution_max},
-        entity_length_min: {peptide_max + 1},
+        entity_length_min: {protein_min},
         return_type: "entry"
       }}) {{
         rcsb_id
@@ -98,8 +96,9 @@ def search_peptide_protein_complexes(config: dict) -> list[dict]:
     Returns:
         list of dicts, each with pdb_id, title, resolution, method, chains
     """
+    config = config.get("api", config)
     query = _build_graphql_query(config)
-    for attempt in range(5):
+    for attempt in range(4):
         try:
             resp = requests.post(
                 RCSB_SEARCH_URL,
@@ -116,7 +115,7 @@ def search_peptide_protein_complexes(config: dict) -> list[dict]:
             wait = 2 ** attempt
             logger.warning(f"RCSB search attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
             time.sleep(wait)
-    logger.error("RCSB search failed after 5 attempts")
+    logger.error("RCSB search failed after 4 attempts")
     return []
 
 
@@ -136,7 +135,7 @@ def load_or_search(config: dict) -> list[dict]:
             return json.load(f)
 
     logger.info("Running fresh RCSB search...")
-    results = search_peptide_protein_complexes(config.get("api", {}))
+    results = search_peptide_protein_complexes(config)
     os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
     with open(cache_path, "w") as f:
         json.dump(results, f, indent=2)

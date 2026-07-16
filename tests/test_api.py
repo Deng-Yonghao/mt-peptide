@@ -45,10 +45,12 @@ class TestSearchPeptideProteinComplexes:
                 json=lambda: SAMPLE_RESPONSE
             )
             config = {
-                "peptide_max_length": 29,
-                "protein_min_length": 30,
-                "resolution_max": 3.0,
-                "methods": ["X-RAY", "ELECTRON_MICROSCOPY"]
+                "api": {
+                    "peptide_max_length": 29,
+                    "protein_min_length": 30,
+                    "resolution_max": 3.0,
+                    "methods": ["X-RAY", "ELECTRON_MICROSCOPY"]
+                }
             }
             results = search_peptide_protein_complexes(config)
             assert isinstance(results, list)
@@ -87,10 +89,12 @@ class TestSearchPeptideProteinComplexes:
                 json=lambda: sample
             )
             config = {
-                "peptide_max_length": 29,
-                "protein_min_length": 30,
-                "resolution_max": 3.0,
-                "methods": ["X-RAY", "ELECTRON_MICROSCOPY"]
+                "api": {
+                    "peptide_max_length": 29,
+                    "protein_min_length": 30,
+                    "resolution_max": 3.0,
+                    "methods": ["X-RAY", "ELECTRON_MICROSCOPY"]
+                }
             }
             results = search_peptide_protein_complexes(config)
             assert results == []
@@ -104,13 +108,16 @@ class TestSearchPeptideProteinComplexes:
                 raise_for_status=Mock(side_effect=requests.exceptions.HTTPError("Server error"))
             )
             config = {
-                "peptide_max_length": 29,
-                "protein_min_length": 30,
-                "resolution_max": 3.0,
-                "methods": ["X-RAY"]
+                "api": {
+                    "peptide_max_length": 29,
+                    "protein_min_length": 30,
+                    "resolution_max": 3.0,
+                    "methods": ["X-RAY"]
+                }
             }
             results = search_peptide_protein_complexes(config)
             assert results == []
+            assert mock_post.call_count >= 2
 
 
 class TestLoadOrSearch:
@@ -135,7 +142,7 @@ class TestLoadOrSearch:
         with patch("src.api.search_peptide_protein_complexes", return_value=mock_results) as mock_search:
             results = load_or_search(config)
             assert results == mock_results
-            mock_search.assert_called_once_with(config["api"])
+            mock_search.assert_called_once_with(config)
             # Verify cache file was written
             assert cache_path.exists()
             written = json.loads(cache_path.read_text())
