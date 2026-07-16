@@ -26,8 +26,7 @@ def extract_protein_sequences(parsed_results: list) -> dict[str, str]:
             seq = prot.get("seq", "")
             if seq and seq not in seen_seqs:
                 seen_seqs.add(seq)
-                # Compound key to avoid collisions across PDB entries
-                key = f"{entry['pdb_id']}_{prot['entity_id']}"
+                key = prot['entity_id']
                 result[key] = seq
     logger.info("Extracted %d unique protein sequences", len(result))
     return result
@@ -43,6 +42,9 @@ def run_mmseqs2(seq_map: dict[str, str], config: dict) -> dict[str, str]:
     Returns:
         {entity_key: cluster_id}
     """
+    if not seq_map:
+        return {}
+
     tmp_dir = config.get("tmp_dir", "data/mmseqs_tmp")
     os.makedirs(tmp_dir, exist_ok=True)
 
@@ -86,13 +88,16 @@ def run_mmseqs2(seq_map: dict[str, str], config: dict) -> dict[str, str]:
     # Parse cluster output (tsv: rep_id \t member_id)
     cluster_tsv = out_prefix + "_cluster.tsv"
     cluster_map = {}
+    cluster_counter = 0
     with open(cluster_tsv) as f:
-        for i, line in enumerate(f):
+        for line in f:
             parts = line.strip().split("\t")
             if len(parts) >= 2:
                 rep, member = parts[0], parts[1]
-                cluster_map[rep] = f"cluster_{i:04d}"
-                cluster_map[member] = f"cluster_{i:04d}"
+                if rep not in cluster_map:
+                    cluster_map[rep] = f"cluster_{cluster_counter:04d}"
+                    cluster_counter += 1
+                cluster_map[member] = cluster_map[rep]
 
     # Assign cluster IDs to all input keys
     result = {}

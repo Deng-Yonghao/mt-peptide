@@ -13,14 +13,14 @@ SAMPLE_PARSED = [
     {
         "pdb_id": "1ABC",
         "protein_chains": [
-            {"entity_id": "2", "chain_id": "A", "seq": "MKTPLSRDEFGH", "length": 150},
-            {"entity_id": "3", "chain_id": "B", "seq": "MKTPLSRDEFGH", "length": 150},
+            {"entity_id": "1ABC_2", "chain_id": "A", "seq": "MKTPLSRDEFGH", "length": 150},
+            {"entity_id": "1ABC_3", "chain_id": "B", "seq": "MKTPLSRDEFGH", "length": 150},
         ],
     },
     {
         "pdb_id": "2XYZ",
         "protein_chains": [
-            {"entity_id": "1", "chain_id": "C", "seq": "QRSLVWNAKTY", "length": 200},
+            {"entity_id": "2XYZ_1", "chain_id": "C", "seq": "QRSLVWNAKTY", "length": 200},
         ],
     },
 ]
@@ -56,7 +56,11 @@ class TestExtractProteinSequences:
 
 class TestRunMmseqs2:
     def test_returns_cluster_map(self, tmp_path):
-        """Mock subprocess.run and supply a fake cluster TSV to verify mapping."""
+        """Mock subprocess.run and supply a fake cluster TSV to verify mapping.
+
+        Use a cluster with 3+ members (same rep on multiple lines) to catch
+        regressions where every TSV line gets a new cluster ID.
+        """
         seq_map = {
             "ent_A": "MKTPLSRDEFGH",
             "ent_B": "MKTPLSRDEFGI",
@@ -73,7 +77,11 @@ class TestRunMmseqs2:
             out_prefix = os.path.join(config["tmp_dir"], "cluster_out")
             cluster_tsv = out_prefix + "_cluster.tsv"
             with open(cluster_tsv, "w") as f:
+                # One cluster with 3 members: ent_A is rep for all three lines
+                f.write("ent_A\tent_A\n")
                 f.write("ent_A\tent_B\n")
+                f.write("ent_A\tent_X\n")
+                # Second cluster: ent_C is its own rep (singleton)
                 f.write("ent_C\tent_C\n")
             return Mock(returncode=0, stdout="", stderr="")
 
@@ -81,7 +89,9 @@ class TestRunMmseqs2:
             result = run_mmseqs2(seq_map, config)
 
         assert isinstance(result, dict)
+        # ent_A, ent_B, and ent_X should all share the same cluster ID
         assert result["ent_A"] == result["ent_B"]
+        # ent_C should be in a different cluster
         assert result["ent_A"] != result["ent_C"]
 
     def test_raises_on_mmseqs2_not_found(self, tmp_path):
