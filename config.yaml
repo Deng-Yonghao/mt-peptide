@@ -1,0 +1,44 @@
+api:
+  peptide_max_length: 29
+  protein_min_length: 30
+  resolution_max: 3.0
+  methods: ["X-RAY", "ELECTRON_MICROSCOPY"]
+  batch_size: 100
+  search_cache: "data/search_results.json"
+
+parser:
+  contact_distance: 5.0
+  nmr_model: "first"
+  output_cache: "data/parsed_results.json"
+
+cluster:
+  tool: "mmseqs2"
+  seq_identity: 0.30
+  coverage: 0.80
+  cov_mode: 1
+  output_cache: "data/cluster_map.json"
+  tmp_dir: "data/mmseqs_tmp"
+
+analyzer:
+  min_targets: 2
+  min_peptide_length: 5
+  strict_mode: true
+  output_cache: "data/multi_target_peptides.json"
+
+affinity:
+  extract_from_pdb: true
+  supplement_from_pdbbind: true
+  supplement_from_binding_moad: true
+  pdbbind_index_path: ""
+  output_cache: "data/multi_target_peptides_affinity.json"
+
+output:
+  dir: "output"
+  structures_subdir: "structures"
+  figures_subdir: "figures"
+  json_filename: "multi_target_peptides.json"
+  csv_filename: "multi_target_peptides.csv"
+  fasta_filename: "peptide_sequences.fasta"
+  network_filename: "peptide_target_network.csv"
+  manifest_filename: "structures/manifest.csv"
+  report_filename: "summary_report.md"
