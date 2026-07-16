@@ -1,0 +1,64 @@
+data_1SMP
+#
+_entry.id   1SMP
+#
+_struct.title "Sample peptide-protein complex"
+#
+_exptl.method 'X-RAY DIFFRACTION'
+#
+_refine.ls_d_res_high 2.10
+#
+_entity_poly.entity_id   1
+_entity_poly.type        polypeptide(L)
+_entity_poly.pdbx_seq_one_letter_code  ALAALAALAALAALAALAALAALA
+#
+_entity_poly.entity_id   2
+_entity_poly.type        polypeptide(L)
+_entity_poly.pdbx_seq_one_letter_code  MKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYGSKLYG
+#
+_struct_asym.id          A
+_struct_asym.entity_id   1
+#
+_struct_asym.id          B
+_struct_asym.entity_id   2
+#
+_atom_site.group_PDB     ATOM
+_atom_site.id            1
+_atom_site.label_atom_id CA
+_atom_site.label_comp_id ALA
+_atom_site.label_asym_id A
+_atom_site.label_entity_id 1
+_atom_site.Cartn_x       1.000
+_atom_site.Cartn_y       2.000
+_atom_site.Cartn_z       3.000
+#
+_atom_site.group_PDB     ATOM
+_atom_site.id            2
+_atom_site.label_atom_id CA
+_atom_site.label_comp_id ALA
+_atom_site.label_asym_id A
+_atom_site.label_entity_id 1
+_atom_site.Cartn_x       4.000
+_atom_site.Cartn_y       5.000
+_atom_site.Cartn_z       6.000
+#
+_atom_site.group_PDB     ATOM
+_atom_site.id            3
+_atom_site.label_atom_id CA
+_atom_site.label_comp_id LYS
+_atom_site.label_asym_id B
+_atom_site.label_entity_id 2
+_atom_site.Cartn_x       1.500
+_atom_site.Cartn_y       2.500
+_atom_site.Cartn_z       3.500
+#
+_atom_site.group_PDB     ATOM
+_atom_site.id            4
+_atom_site.label_atom_id CA
+_atom_site.label_comp_id LYS
+_atom_site.label_asym_id B
+_atom_site.label_entity_id 2
+_atom_site.Cartn_x      20.000
+_atom_site.Cartn_y      20.000
+_atom_site.Cartn_z      20.000
+#
