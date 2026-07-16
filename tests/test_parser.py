@@ -58,7 +58,7 @@ class TestDetectInterfaces:
         iface = interfaces[0]
         assert iface["pep_chain"] == "A"
         assert iface["prot_chain"] == "B"
-        assert iface["contact_count"] >= 1
+        assert iface["unique_atom_contacts"] >= 1
 
     def test_returns_empty_for_no_contacts(self):
         parsed = {
@@ -71,4 +71,4 @@ class TestDetectInterfaces:
         prot = [{"chain_id": "B", "entity_id": "2"}]
         interfaces = detect_interfaces(parsed, pep, prot, 5.0)
         assert len(interfaces) == 1
-        assert interfaces[0]["contact_count"] == 0
+        assert interfaces[0]["unique_atom_contacts"] == 0

@@ -1,5 +1,6 @@
 """mmCIF structure parser — chain classification and interface detection."""
 
+import json
 import logging
 import math
 import os
@@ -25,6 +26,7 @@ _ATOM_FIELD_MAP = {
     "Cartn_x": ("x", float),
     "Cartn_y": ("y", float),
     "Cartn_z": ("z", float),
+    "type_symbol": ("type_symbol", None),
 }
 
 
@@ -209,6 +211,7 @@ def parse_mmcif(filepath: str) -> dict | None:
             "comp_id": rec.get("comp_id", ""),
             "asym_id": rec.get("asym_id", ""),
             "entity_id": rec.get("entity_id", ""),
+            "type_symbol": rec.get("type_symbol", ""),
             "x": rec.get("x", 0.0) if isinstance(rec.get("x"), (int, float)) else 0.0,
             "y": rec.get("y", 0.0) if isinstance(rec.get("y"), (int, float)) else 0.0,
             "z": rec.get("z", 0.0) if isinstance(rec.get("z"), (int, float)) else 0.0,
@@ -315,11 +318,14 @@ def detect_interfaces(
 
     Returns:
         list of interface dicts, each with pep_chain, prot_chain,
-        pep_residues, prot_residues, contact_count
+        pep_residues, prot_residues, unique_atom_contacts
     """
     # Index atoms by chain: {chain_id: [(residue_label, x, y, z), ...]}
     chain_atoms = defaultdict(list)
     for atom in parsed["atoms"]:
+        # Skip hydrogen atoms — contacts are defined between heavy atoms only
+        if atom.get("type_symbol") == "H":
+            continue
         asym = atom.get("asym_id", "")
         if not asym:
             continue
@@ -345,7 +351,7 @@ def detect_interfaces(
                 "prot_chain": prot["chain_id"],
                 "pep_residues": sorted(pep_residues),
                 "prot_residues": sorted(prot_residues),
-                "contact_count": len(pep_residues) + len(prot_residues),
+                "unique_atom_contacts": len(pep_residues) + len(prot_residues),
             })
 
     return interfaces
@@ -366,8 +372,6 @@ def process_all(
     Returns:
         list of parsed entry dicts with interfaces populated
     """
-    import json
-
     cache_path = config.get("parser", {}).get("output_cache", "data/parsed_results.json")
     if os.path.exists(cache_path):
         logger.info(f"Loading cached parsed results from {cache_path}")
@@ -383,27 +387,44 @@ def process_all(
     for entry in search_results:
         pdb_id = entry["pdb_id"]
         filepath = os.path.join(mmcif_dir, f"{pdb_id}.cif")
-        parsed_entry = process_single(filepath, config)
-        if parsed_entry is None:
-            errors.append(pdb_id)
-            continue
 
-        # Detect interfaces
+        # Parse once — reuse for classification and interface detection
         parsed = parse_mmcif(filepath)
         if parsed is None:
             errors.append(pdb_id)
             continue
 
+        pep_chains, prot_chains = classify_chains(parsed, parser_cfg)
+        if not pep_chains or not prot_chains:
+            logger.warning(
+                "No peptide/protein chains found in %s (peptide=%d, protein=%d)",
+                filepath,
+                len(pep_chains),
+                len(prot_chains),
+            )
+            errors.append(pdb_id)
+            continue
+
+        parsed_entry = {
+            "pdb_id": parsed["pdb_id"],
+            "title": parsed["title"],
+            "resolution": parsed["resolution"],
+            "method": parsed["method"],
+            "peptide_chains": pep_chains,
+            "protein_chains": prot_chains,
+            "interfaces": [],
+        }
+
         interfaces = detect_interfaces(
             parsed,
-            parsed_entry["peptide_chains"],
-            parsed_entry["protein_chains"],
+            pep_chains,
+            prot_chains,
             distance,
         )
         parsed_entry["interfaces"] = interfaces
 
         # Filter entries with no interfaces
-        if any(iface["contact_count"] > 0 for iface in interfaces):
+        if any(iface["unique_atom_contacts"] > 0 for iface in interfaces):
             results.append(parsed_entry)
         else:
             parsed_entry["no_interface"] = True
