@@ -127,7 +127,7 @@ def download_mmcif(pdb_ids: list[str], output_dir: str, config: dict) -> list[st
     Args:
         pdb_ids: list of PDB IDs
         output_dir: directory to save .cif files
-        config: config dict (unused currently, reserved for batch_size)
+        config: config dict (reserved for future per-download settings like timeout)
 
     Returns:
         list of paths to successfully downloaded files
@@ -143,6 +143,7 @@ def download_mmcif(pdb_ids: list[str], output_dir: str, config: dict) -> list[st
             continue
 
         url = f"{RCSB_DATA_URL}/{pdb_id}.cif"
+        success = False
         for attempt in range(5):
             try:
                 resp = requests.get(url, timeout=60)
@@ -151,12 +152,14 @@ def download_mmcif(pdb_ids: list[str], output_dir: str, config: dict) -> list[st
                     f.write(resp.content)
                 logger.info(f"Downloaded {pdb_id}.cif")
                 downloaded.append(filepath)
+                success = True
                 break
-            except requests.RequestException as e:
-                wait = 2 ** attempt
-                logger.warning(f"Download {pdb_id} attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
-                time.sleep(wait)
-        else:
+            except (requests.RequestException, OSError) as e:
+                if attempt < 4:
+                    wait = 2 ** attempt
+                    logger.warning(f"Download {pdb_id} attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
+                    time.sleep(wait)
+        if not success:
             logger.error(f"Failed to download {pdb_id} after 5 attempts")
 
     return downloaded
@@ -172,7 +175,7 @@ def download_all(search_results: list, config: dict) -> list[str]:
     Returns:
         list of downloaded file paths
     """
-    pdb_ids = [r["pdb_id"] for r in search_results]
+    pdb_ids = [r["pdb_id"] for r in search_results if r.get("pdb_id")]
     output_dir = os.path.join(
         config.get("output", {}).get("dir", "output"),
         config.get("output", {}).get("structures_subdir", "structures"),

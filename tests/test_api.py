@@ -5,7 +5,12 @@ import os
 import pytest
 import requests
 from unittest.mock import patch, Mock
-from src.api import search_peptide_protein_complexes, load_or_search, download_mmcif
+from src.api import (
+    search_peptide_protein_complexes,
+    load_or_search,
+    download_mmcif,
+    download_all,
+)
 
 SAMPLE_RESPONSE = {
     "data": {
@@ -171,3 +176,42 @@ class TestDownloadMmcif:
             result = download_mmcif(["1ABC"], str(tmp_path), {})
             assert len(result) == 1
             mock_get.assert_not_called()
+
+
+class TestDownloadAll:
+    def test_batches_pdb_ids_and_aggregates_results(self, tmp_path):
+        """download_all batches PDB IDs and aggregates results from download_mmcif."""
+        results = [{"pdb_id": "1ABC"}, {"pdb_id": "2XYZ"}, {"pdb_id": "3DEF"}]
+        config = {
+            "output": {"dir": str(tmp_path), "structures_subdir": "structures"},
+            "api": {"batch_size": 2},
+        }
+        with patch("src.api.download_mmcif") as mock_download:
+            mock_download.side_effect = [
+                [str(tmp_path / "structures" / "1ABC.cif"), str(tmp_path / "structures" / "2XYZ.cif")],
+                [str(tmp_path / "structures" / "3DEF.cif")],
+            ]
+            downloaded = download_all(results, config)
+            assert len(downloaded) == 3
+            # Should be called twice: batch 0-2 and batch 2-3
+            assert mock_download.call_count == 2
+            # First call gets ["1ABC", "2XYZ"], second gets ["3DEF"]
+            first_batch = mock_download.call_args_list[0][0][0]
+            second_batch = mock_download.call_args_list[1][0][0]
+            assert first_batch == ["1ABC", "2XYZ"]
+            assert second_batch == ["3DEF"]
+
+    def test_skips_entries_without_pdb_id(self):
+        """download_all silently skips entries that lack a pdb_id key."""
+        results = [{"pdb_id": "1ABC"}, {"foo": "bar"}, {"pdb_id": "2XYZ"}]
+        config = {
+            "output": {"dir": "/tmp", "structures_subdir": "structures"},
+            "api": {"batch_size": 100},
+        }
+        with patch("src.api.download_mmcif", return_value=["/tmp/structures/1ABC.cif"]) as mock_download:
+            downloaded = download_all(results, config)
+            # download_mmcif should be called with only ["1ABC", "2XYZ"] (no None)
+            expected_args = mock_download.call_args[0]
+            assert expected_args[0] == ["1ABC", "2XYZ"]  # PDB IDs, None skipped
+            assert expected_args[1] == os.path.join("/tmp", "structures")
+            assert expected_args[2] == config  # config passed through
