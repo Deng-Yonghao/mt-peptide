@@ -1,10 +1,11 @@
 """Tests for RCSB PDB search API module."""
 
 import json
+import os
 import pytest
 import requests
 from unittest.mock import patch, Mock
-from src.api import search_peptide_protein_complexes, load_or_search
+from src.api import search_peptide_protein_complexes, load_or_search, download_mmcif
 
 SAMPLE_RESPONSE = {
     "data": {
@@ -147,3 +148,26 @@ class TestLoadOrSearch:
             assert cache_path.exists()
             written = json.loads(cache_path.read_text())
             assert written == mock_results
+
+
+class TestDownloadMmcif:
+    def test_downloads_files_to_output_dir(self, tmp_path):
+        with patch("src.api.requests.get") as mock_get:
+            mock_get.return_value = Mock(
+                status_code=200,
+                content=b"data_test_cif_content",
+                raise_for_status=lambda: None,
+            )
+            config = {"api": {"batch_size": 100}}
+            result = download_mmcif(["1ABC"], str(tmp_path), config)
+            assert len(result) == 1
+            assert os.path.exists(result[0])
+            assert result[0].endswith("1ABC.cif")
+
+    def test_skips_existing_files(self, tmp_path):
+        existing = tmp_path / "1ABC.cif"
+        existing.write_text("existing")
+        with patch("src.api.requests.get") as mock_get:
+            result = download_mmcif(["1ABC"], str(tmp_path), {})
+            assert len(result) == 1
+            mock_get.assert_not_called()

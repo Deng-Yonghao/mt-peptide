@@ -10,6 +10,7 @@ import requests
 logger = logging.getLogger(__name__)
 
 RCSB_SEARCH_URL = "https://search.rcsb.org/rcsbsearch/v2/query"
+RCSB_DATA_URL = "https://files.rcsb.org/download"
 
 
 def _build_graphql_query(config: dict) -> str:
@@ -118,6 +119,74 @@ def search_peptide_protein_complexes(config: dict) -> list[dict]:
                 time.sleep(wait)
     logger.error("RCSB search failed after 5 attempts")
     return []
+
+
+def download_mmcif(pdb_ids: list[str], output_dir: str, config: dict) -> list[str]:
+    """Download mmCIF files for given PDB IDs. Skips already-downloaded files.
+
+    Args:
+        pdb_ids: list of PDB IDs
+        output_dir: directory to save .cif files
+        config: config dict (unused currently, reserved for batch_size)
+
+    Returns:
+        list of paths to successfully downloaded files
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    downloaded = []
+
+    for pdb_id in pdb_ids:
+        filepath = os.path.join(output_dir, f"{pdb_id}.cif")
+        if os.path.exists(filepath):
+            logger.debug(f"{pdb_id}.cif already exists, skipping")
+            downloaded.append(filepath)
+            continue
+
+        url = f"{RCSB_DATA_URL}/{pdb_id}.cif"
+        for attempt in range(5):
+            try:
+                resp = requests.get(url, timeout=60)
+                resp.raise_for_status()
+                with open(filepath, "wb") as f:
+                    f.write(resp.content)
+                logger.info(f"Downloaded {pdb_id}.cif")
+                downloaded.append(filepath)
+                break
+            except requests.RequestException as e:
+                wait = 2 ** attempt
+                logger.warning(f"Download {pdb_id} attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
+                time.sleep(wait)
+        else:
+            logger.error(f"Failed to download {pdb_id} after 5 attempts")
+
+    return downloaded
+
+
+def download_all(search_results: list, config: dict) -> list[str]:
+    """Download mmCIF files for all PDB IDs in search results.
+
+    Args:
+        search_results: list of dicts with 'pdb_id' key
+        config: full config dict (uses output.structures_subdir for download dir)
+
+    Returns:
+        list of downloaded file paths
+    """
+    pdb_ids = [r["pdb_id"] for r in search_results]
+    output_dir = os.path.join(
+        config.get("output", {}).get("dir", "output"),
+        config.get("output", {}).get("structures_subdir", "structures"),
+    )
+    batch_size = config.get("api", {}).get("batch_size", 100)
+    all_downloaded = []
+
+    for i in range(0, len(pdb_ids), batch_size):
+        batch = pdb_ids[i : i + batch_size]
+        logger.info(f"Downloading batch {i // batch_size + 1}: {len(batch)} structures")
+        downloaded = download_mmcif(batch, output_dir, config)
+        all_downloaded.extend(downloaded)
+
+    return all_downloaded
 
 
 def load_or_search(config: dict) -> list[dict]:
