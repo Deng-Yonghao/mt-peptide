@@ -57,11 +57,11 @@ def strict_mode_filter(
     parsed_results: list,
     cluster_map: dict,
 ) -> dict[str, set[str]]:
-    """Apply strict mode validation: only keep clusters with confirmed PDB evidence.
+    """Apply strict mode validation: cross-PDB evidence check.
 
     Rebuilds (peptide_seq, cluster_id) -> set of PDB IDs from raw parsed_results
-    to verify that each entry in pep_target_map has actual structural evidence.
-    Removes any peptide-cluster pair that lacks evidence.
+    to verify that each peptide's target clusters collectively span at least 2
+    different PDB entries. Removes any peptide that lacks cross-PDB evidence.
 
     Args:
         pep_target_map: {peptide_seq: {cluster_ids}}
@@ -69,20 +69,22 @@ def strict_mode_filter(
         cluster_map: from cluster.cluster_proteins
 
     Returns:
-        filtered {peptide_seq: {cluster_ids}} with only evidence-backed entries
+        filtered {peptide_seq: {cluster_ids}} with only cross-PDB-backed entries
     """
     # Build (peptide_seq, cluster_id) -> set of PDB IDs from raw evidence
     pep_cluster_pdbs = _build_evidence_map(parsed_results, cluster_map)
 
-    # Keep only clusters that have at least one PDB of evidence
+    # Keep only peptides whose target clusters span >=2 different PDB entries
     filtered = {}
     for pep_seq, clusters in pep_target_map.items():
         valid = set()
+        all_pdbs = set()
         for cid in clusters:
             pdbs = pep_cluster_pdbs.get((pep_seq, cid), set())
-            if pdbs:  # Has at least one PDB of evidence
+            if pdbs:
                 valid.add(cid)
-        if valid:
+                all_pdbs.update(pdbs)
+        if valid and len(all_pdbs) >= 2:
             filtered[pep_seq] = valid
 
     return filtered
@@ -138,7 +140,9 @@ def _get_contact_count(iface: dict) -> int:
     Returns:
         contact count (int)
     """
-    return iface.get("contact_count") or iface.get("unique_atom_contacts", 0)
+    if "contact_count" in iface:
+        return iface["contact_count"]
+    return iface.get("unique_atom_contacts", 0)
 
 
 def find_multi_target_peptides(

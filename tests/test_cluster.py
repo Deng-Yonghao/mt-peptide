@@ -13,14 +13,14 @@ SAMPLE_PARSED = [
     {
         "pdb_id": "1ABC",
         "protein_chains": [
-            {"entity_id": "1ABC_2", "chain_id": "A", "seq": "MKTPLSRDEFGH", "length": 150},
-            {"entity_id": "1ABC_3", "chain_id": "B", "seq": "MKTPLSRDEFGH", "length": 150},
+            {"entity_id": "2", "chain_id": "A", "seq": "MKTPLSRDEFGH", "length": 150},
+            {"entity_id": "3", "chain_id": "B", "seq": "MKTPLSRDEFGH", "length": 150},
         ],
     },
     {
         "pdb_id": "2XYZ",
         "protein_chains": [
-            {"entity_id": "2XYZ_1", "chain_id": "C", "seq": "QRSLVWNAKTY", "length": 200},
+            {"entity_id": "1", "chain_id": "C", "seq": "QRSLVWNAKTY", "length": 200},
         ],
     },
 ]

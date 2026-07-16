@@ -26,7 +26,7 @@ def extract_protein_sequences(parsed_results: list) -> dict[str, str]:
             seq = prot.get("seq", "")
             if seq and seq not in seen_seqs:
                 seen_seqs.add(seq)
-                key = prot['entity_id']
+                key = f"{entry['pdb_id']}_{prot['entity_id']}"
                 result[key] = seq
     logger.info("Extracted %d unique protein sequences", len(result))
     return result

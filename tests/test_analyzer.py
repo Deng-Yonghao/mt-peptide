@@ -11,7 +11,7 @@ SAMPLE_PARSED = [
     {
         "pdb_id": "1ABC",
         "peptide_chains": [{"chain_id": "C", "seq": "ACDEFGHI", "length": 8}],
-        "protein_chains": [{"chain_id": "A", "seq": "MKT...", "length": 150}],
+        "protein_chains": [{"chain_id": "A", "entity_id": "2", "seq": "MKT...", "length": 150}],
         "interfaces": [
             {"pep_chain": "C", "prot_chain": "A", "contact_count": 15}
         ],
@@ -19,7 +19,7 @@ SAMPLE_PARSED = [
     {
         "pdb_id": "2XYZ",
         "peptide_chains": [{"chain_id": "D", "seq": "ACDEFGHI", "length": 8}],
-        "protein_chains": [{"chain_id": "B", "seq": "QRS...", "length": 200}],
+        "protein_chains": [{"chain_id": "B", "entity_id": "1", "seq": "QRS...", "length": 200}],
         "interfaces": [
             {"pep_chain": "D", "prot_chain": "B", "contact_count": 22}
         ],
@@ -27,7 +27,7 @@ SAMPLE_PARSED = [
     {
         "pdb_id": "3DEF",
         "peptide_chains": [{"chain_id": "E", "seq": "ZZZZZZZZ", "length": 8}],
-        "protein_chains": [{"chain_id": "F", "seq": "LNV...", "length": 180}],
+        "protein_chains": [{"chain_id": "F", "entity_id": "1", "seq": "LNV...", "length": 180}],
         "interfaces": [
             {"pep_chain": "E", "prot_chain": "F", "contact_count": 10}
         ],
@@ -35,9 +35,9 @@ SAMPLE_PARSED = [
 ]
 
 SAMPLE_CLUSTER = {
-    "1ABC_A": "cluster_001",
-    "2XYZ_B": "cluster_002",
-    "3DEF_F": "cluster_001",  # same cluster as 1ABC_A but different PDB
+    "1ABC_2": "cluster_001",
+    "2XYZ_1": "cluster_002",
+    "3DEF_1": "cluster_001",  # same cluster as 1ABC_2 but different PDB
 }
 
 
@@ -88,10 +88,35 @@ class TestStrictModeFilter:
         assert "ACDEFGHI" in result
         assert result["ACDEFGHI"] == {"cluster_001", "cluster_002"}
 
-    def test_removes_same_pdb_duplicate_clusters(self):
-        # Same peptide, same cluster, same PDB -> should collapse
+    def test_removes_single_pdb_peptide(self):
+        """A peptide whose target cluster evidence is from only 1 PDB is removed."""
         pep_map = {"ACDEFGHI": {"cluster_001"}}
         result = strict_mode_filter(pep_map, SAMPLE_PARSED, SAMPLE_CLUSTER)
+        assert result == {}
+
+    def test_keeps_single_cluster_from_multiple_pdbs(self):
+        """A peptide with one cluster but evidence from 2+ PDBs is kept."""
+        parsed = [
+            {
+                "pdb_id": "1ABC",
+                "peptide_chains": [{"chain_id": "C", "seq": "ACDEFGHI", "length": 8}],
+                "protein_chains": [{"chain_id": "A", "entity_id": "5", "seq": "MKT...", "length": 150}],
+                "interfaces": [
+                    {"pep_chain": "C", "prot_chain": "A", "contact_count": 15}
+                ],
+            },
+            {
+                "pdb_id": "2XYZ",
+                "peptide_chains": [{"chain_id": "D", "seq": "ACDEFGHI", "length": 8}],
+                "protein_chains": [{"chain_id": "B", "entity_id": "5", "seq": "QRS...", "length": 200}],
+                "interfaces": [
+                    {"pep_chain": "D", "prot_chain": "B", "contact_count": 22}
+                ],
+            },
+        ]
+        cluster = {"1ABC_5": "cluster_001", "2XYZ_5": "cluster_001"}
+        pep_map = {"ACDEFGHI": {"cluster_001"}}
+        result = strict_mode_filter(pep_map, parsed, cluster)
         assert "ACDEFGHI" in result
         assert result["ACDEFGHI"] == {"cluster_001"}
 
